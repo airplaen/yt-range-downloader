@@ -1,0 +1,45 @@
+{
+  "name": "yt-range-downloader",
+  "version": "1.0.0",
+  "description": "指定した時間範囲だけをYouTube動画からダウンロードするツール",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "bin": {
+    "yt-clip": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "gui": "node server/server.js",
+    "app": "electron .",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "commander": "^12.0.0",
+    "express": "^5.2.1",
+    "open": "^11.0.0"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.yoshikawa.ytrangedownloader",
+    "productName": "YouTube範囲ダウンローダー",
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

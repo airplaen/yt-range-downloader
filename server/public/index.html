@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<title>YouTube 範囲ダウンローダー</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2f3a;
+    --accent: #ff3b3b;
+    --accent-dim: #7a1f1f;
+    --text: #e8e9ec;
+    --text-dim: #9aa1ac;
+    --ok: #35c97a;
+    --err: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif;
+    padding: 32px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  .sub { color: var(--text-dim); font-size: 13px; margin-bottom: 24px; }
+  .status-badges { display: flex; gap: 8px; margin-bottom: 20px; }
+  .badge {
+    font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--text-dim);
+  }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.err { color: var(--err); border-color: var(--err); }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 24px; margin-bottom: 20px;
+  }
+  label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 6px; margin-top: 16px; }
+  label:first-child { margin-top: 0; }
+  input[type=text], select {
+    width: 100%; padding: 10px 12px; background: #0c0e12;
+    border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+    font-size: 14px; outline: none;
+  }
+  input[type=text]:focus, select:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+  .checkbox-row { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .checkbox-row input { width: 16px; height: 16px; }
+  .checkbox-row label { margin: 0; color: var(--text); font-size: 13px; }
+
+  button {
+    margin-top: 24px; width: 100%; padding: 12px;
+    background: var(--accent); border: none; border-radius: 8px;
+    color: white; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { background: var(--accent-dim); cursor: not-allowed; }
+
+  .progress-wrap { height: 6px; background: #0c0e12; border-radius: 4px; overflow: hidden; margin-top: 16px; display: none; }
+  .progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.3s; }
+
+  .log {
+    margin-top: 12px; background: #0c0e12; border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px; height: 240px; overflow-y: auto;
+    font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap;
+    color: var(--text-dim); display: none;
+  }
+  .result { margin-top: 12px; font-size: 13px; display: none; }
+  .result.ok { color: var(--ok); }
+  .result.err { color: var(--err); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>YouTube 範囲ダウンローダー</h1>
+  <div class="sub">URLと時間範囲を指定してダウンロードします</div>
+
+  <div class="status-badges" id="statusBadges"></div>
+
+  <div class="panel">
+    <label>動画URL</label>
+    <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=..." />
+
+    <div class="row">
+      <div>
+        <label>開始時刻(任意)</label>
+        <input type="text" id="start" placeholder="例: 1:30" />
+      </div>
+      <div>
+        <label>終了時刻(任意)</label>
+        <input type="text" id="end" placeholder="例: 2:45" />
+      </div>
+    </div>
+
+    <label>出力ファイル名(任意・拡張子不要)</label>
+    <input type="text" id="output" placeholder="空欄なら動画タイトルを使用" />
+
+    <label>画質フォーマット</label>
+    <select id="format">
+      <option value="bv*+ba/best">最高画質 (デフォルト)</option>
+      <option value="bv*[height<=1080]+ba/best[height<=1080]">1080p以下</option>
+      <option value="bv*[height<=720]+ba/best[height<=720]">720p以下</option>
+      <option value="bv*[height<=480]+ba/best[height<=480]">480p以下</option>
+    </select>
+
+    <div class="checkbox-row">
+      <input type="checkbox" id="audioOnly" />
+      <label for="audioOnly">音声のみ (mp3)</label>
+    </div>
+    <div class="checkbox-row">
+      <input type="checkbox" id="precise" />
+      <label for="precise">正確なトリミング(全体DL後にカット・低速)</label>
+    </div>
+    <div class="checkbox-row">
+      <input type="checkbox" id="fastCut" />
+      <label for="fastCut">高速カット(キーフレーム境界・数秒の誤差が出る場合あり)</label>
+    </div>
+
+    <label>並列ダウンロード数(大きいほど速いが回線に負荷。デフォルト8)</label>
+    <input type="text" id="concurrency" value="8" placeholder="8" />
+
+    <label>ボット検知で失敗する場合: ブラウザのCookieを使用</label>
+    <select id="cookiesFromBrowser">
+      <option value="">使用しない</option>
+      <option value="chrome">Chrome</option>
+      <option value="edge">Edge</option>
+      <option value="firefox">Firefox</option>
+      <option value="brave">Brave</option>
+    </select>
+
+    <button id="startBtn">ダウンロード開始</button>
+
+    <div class="progress-wrap" id="progressWrap"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="log" id="log"></div>
+    <div class="result" id="result"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function loadStatus() {
+  const badges = $("statusBadges");
+  badges.innerHTML = "確認中...";
+  try {
+    const res = await fetch("/api/status");
+    const data = await res.json();
+    badges.innerHTML = "";
+    const mk = (ok, label) => {
+      const b = document.createElement("span");
+      b.className = "badge " + (ok ? "ok" : "err");
+      b.textContent = (ok ? "✓ " : "✕ ") + label;
+      return b;
+    };
+    badges.appendChild(mk(data.ytDlp, "yt-dlp"));
+    badges.appendChild(mk(data.ffmpeg, "ffmpeg"));
+    const dir = document.createElement("span");
+    dir.className = "badge";
+    dir.textContent = "保存先: " + data.downloadDir;
+    badges.appendChild(dir);
+  } catch {
+    badges.innerHTML = '<span class="badge err">サーバーに接続できません</span>';
+  }
+}
+loadStatus();
+
+$("startBtn").addEventListener("click", async () => {
+  const url = $("url").value.trim();
+  if (!url) { alert("URLを入力してください"); return; }
+
+  const payload = {
+    url,
+    start: $("start").value.trim(),
+    end: $("end").value.trim(),
+    output: $("output").value.trim(),
+    format: $("format").value,
+    audioOnly: $("audioOnly").checked,
+    precise: $("precise").checked,
+    fastCut: $("fastCut").checked,
+    concurrency: $("concurrency").value.trim() || "8",
+    cookiesFromBrowser: $("cookiesFromBrowser").value,
+  };
+
+  $("startBtn").disabled = true;
+  $("startBtn").textContent = "ダウンロード中...";
+  $("log").style.display = "block";
+  $("log").textContent = "";
+  $("progressWrap").style.display = "block";
+  $("progressBar").style.width = "0%";
+  $("result").style.display = "none";
+
+  let res;
+  try {
+    res = await fetch("/api/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    showResult(false, "サーバーに接続できません: " + err.message);
+    resetButton();
+    return;
+  }
+
+  const data = await res.json();
+  if (!res.ok) {
+    showResult(false, data.error || "エラーが発生しました");
+    resetButton();
+    return;
+  }
+
+  const evtSource = new EventSource("/api/progress/" + data.jobId);
+  evtSource.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.line) {
+      const logEl = $("log");
+      logEl.textContent += msg.line + "\n";
+      logEl.scrollTop = logEl.scrollHeight;
+
+      const m = msg.line.match(/\[download\]\s+([\d.]+)%/);
+      if (m) $("progressBar").style.width = m[1] + "%";
+    }
+    if (msg.done) {
+      evtSource.close();
+      if (msg.code === 0) {
+        $("progressBar").style.width = "100%";
+        showResult(true, "ダウンロードが完了しました。保存先フォルダを確認してください。");
+      } else {
+        showResult(false, "ダウンロードに失敗しました(ログを確認してください)。");
+      }
+      resetButton();
+    }
+  };
+  evtSource.onerror = () => {
+    evtSource.close();
+    showResult(false, "通信が切断されました。");
+    resetButton();
+  };
+});
+
+function showResult(ok, text) {
+  const el = $("result");
+  el.style.display = "block";
+  el.className = "result " + (ok ? "ok" : "err");
+  el.textContent = text;
+}
+function resetButton() {
+  $("startBtn").disabled = false;
+  $("startBtn").textContent = "ダウンロード開始";
+}
+</script>
+</body>
+</html>
